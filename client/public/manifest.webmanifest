@@ -1,0 +1,17 @@
+{
+  "name": "AVK Workspace",
+  "short_name": "AVK",
+  "description": "AVK Team Collaboration & Real-Time Workspace",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1A1D21",
+  "theme_color": "#3F0E40",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,14 +1,13 @@
-# SCT Slack Web Application (Sadhana Creation Team)
+# AVK Workspace
 
-Custom team collaboration, direct messaging (DMs), and real-time chat platform modeled after Slack.
+Custom multi-workspace team collaboration, direct messaging (DMs), and real-time chat platform (formerly SCT Slack).
 
 ---
 
 ## 🌟 Key Features
 
-1. **Clean Username & Password Sign-In:**
-   - Simple, focused sign-in card.
-   - Default password for all team members: `sct@123`.
+1. **Multi-Workspace & Username/Password Sign-In:**
+   - Supports multiple AVK workspaces (`SCT`, `SET`, `IPT`, `CCT`, `BSS`, and custom workspaces).
    - "Keep me signed in for 20 days" session persistence.
    - Clean "Sign Out" button to exit session at any time.
 
@@ -34,9 +33,9 @@ Custom team collaboration, direct messaging (DMs), and real-time chat platform m
    - Clicking into the channel/DM clears the badge.
    - Clicking a notification immediately dismisses it and jumps directly into the conversation.
 
-6. **Full English UI & Multi-language Chat Support:**
-   - 100% English user interface (sidebar, buttons, modals, settings, headers).
-   - Users can chat freely in Gujarati, English, or Hindi!
+6. **Desktop Apps (Windows & MacBook):**
+   - **Windows (`.exe`):** Run `build-desktop.bat` (or `npm run build:win`) to generate both `AVK-Workspace-Setup.exe` and `AVK-Workspace-Portable.exe` inside `AVK-Desktop\`.
+   - **MacBook (`.dmg` / `.zip`):** Build on macOS via GitHub Actions (`.github/workflows/build-mac.yml`) or locally on a Mac using `npm run build:mac`. MacBook users can also install the web app directly via Safari (`File -> Add to Dock`) or Chrome (`Install AVK Workspace`).
 
 ---
 

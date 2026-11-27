@@ -23,7 +23,7 @@ export default defineConfig({
         target: 'http://localhost:5000',
         ws: true,
         configure: (proxy) => {
-          proxy.on('error', (err, _req, _res) => {
+          proxy.on('error', (_err, _req, _res) => {
             // Ignore transient socket aborts / disconnects
           });
         }

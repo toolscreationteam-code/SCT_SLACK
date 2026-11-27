@@ -1,4 +1,4 @@
-name: Keep SCT Slack Alive
+name: Keep AVK Workspace Alive
 
 on:
   schedule:
@@ -10,8 +10,8 @@ jobs:
   keep-alive:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping SCT Slack API
+      - name: Ping AVK Workspace API
         run: |
-          echo "Pinging SCT Slack server on Render..."
-          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://sct-slac.onrender.com/api/health")
+          echo "Pinging AVK Workspace server on Render..."
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://sct-slack.onrender.com/api/health")
           echo "Response code: $HTTP_STATUS"

@@ -7,9 +7,11 @@ if (!electron || typeof electron === 'string' || !electron.app) {
   return;
 }
 
-const { app, BrowserWindow, shell, ipcMain, Menu, Tray } = electron;
+const { app, BrowserWindow, shell, ipcMain, Menu, Tray, nativeImage } = electron;
 const path = require('path');
 const fs = require('fs');
+
+app.setName('AVK Workspace');
 
 // Single instance lock
 const gotTheLock = app.requestSingleInstanceLock();
@@ -21,15 +23,20 @@ if (!gotTheLock) {
 let mainWindow = null;
 let tray = null;
 
-const configPath = path.join(app.getPath('userData'), 'sct-config.json');
+const configPath = path.join(app.getPath('userData'), 'avk-config.json');
+const legacyConfigPath = path.join(app.getPath('userData'), 'sct-config.json');
 
 function getSavedServerUrl() {
+  if (process.env.AVK_SERVER_URL) {
+    return process.env.AVK_SERVER_URL;
+  }
   if (process.env.SCT_SERVER_URL) {
     return process.env.SCT_SERVER_URL;
   }
   try {
-    if (fs.existsSync(configPath)) {
-      const data = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const activeConfig = fs.existsSync(configPath) ? configPath : (fs.existsSync(legacyConfigPath) ? legacyConfigPath : null);
+    if (activeConfig) {
+      const data = JSON.parse(fs.readFileSync(activeConfig, 'utf8'));
       if (data && data.serverUrl) return data.serverUrl;
     }
   } catch (err) {
@@ -167,7 +174,11 @@ function createWindow() {
 
   // Setup System Tray
   try {
-    tray = new Tray(iconPath);
+    const trayImage = nativeImage.createFromPath(iconPath);
+    const resizedTray = process.platform === 'darwin'
+      ? trayImage.resize({ width: 18, height: 18 })
+      : trayImage;
+    tray = new Tray(resizedTray);
     const trayMenu = Menu.buildFromTemplate([
       {
         label: 'Open AVK Workspace',

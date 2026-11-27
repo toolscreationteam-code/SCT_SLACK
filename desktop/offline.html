@@ -166,15 +166,15 @@
 
     <div id="config-box" class="server-config">
       <label>Server URL / Network IP:</label>
-      <input type="text" id="server-url-input" placeholder="http://localhost:5000" />
+      <input type="text" id="server-url-input" placeholder="https://sct-slack.onrender.com" />
       <button class="btn-primary" style="width:100%" onclick="saveAndRetry()">Save & Connect</button>
-      <p class="hint">Default: http://localhost:5000 or your host IP (e.g. http://192.168.0.205:5000)</p>
+      <p class="hint">Default: https://sct-slack.onrender.com (or http://localhost:5000 for local testing)</p>
     </div>
   </div>
 
   <script>
-    const DEFAULT_URL = 'http://localhost:5000';
-    let currentUrl = localStorage.getItem('sct_server_url') || DEFAULT_URL;
+    const DEFAULT_URL = 'https://sct-slack.onrender.com';
+    let currentUrl = localStorage.getItem('avk_server_url') || localStorage.getItem('sct_server_url') || DEFAULT_URL;
     document.getElementById('server-url-input').value = currentUrl;
 
     let timeLeft = 3;
@@ -229,7 +229,7 @@
         val = 'http://' + val;
       }
       currentUrl = val;
-      localStorage.setItem('sct_server_url', currentUrl);
+      localStorage.setItem('avk_server_url', currentUrl);
       retryNow();
     }
 

@@ -9,6 +9,8 @@ client/node_modules/
 
 # Builds
 dist-electron/
+dist-electron-avk/
+AVK-Desktop/
 dist/
 client/dist/
 

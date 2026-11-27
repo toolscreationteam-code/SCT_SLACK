@@ -1,17 +1,6 @@
 import React, { useState } from 'react';
 import { X, Users, UserPlus, Trash2, Crown, Shield } from 'lucide-react';
-
-const AVATAR_COLORS = {
-  1: 'bg-amber-600',
-  2: 'bg-emerald-600',
-  3: 'bg-teal-600',
-  4: 'bg-blue-600',
-  5: 'bg-indigo-600',
-  6: 'bg-purple-600',
-  7: 'bg-pink-600',
-  8: 'bg-rose-600',
-  9: 'bg-cyan-600',
-};
+import { AVATAR_COLORS } from '../constants/members';
 
 export default function ChannelMembersModal({
   isOpen,
@@ -28,14 +17,14 @@ export default function ChannelMembersModal({
   if (!isOpen || !channel) return null;
 
   const isAdmin = currentUser?.role === 'super_admin' || currentUser?.role === 'workspace_head';
-  const isLeader = currentUser?.role === 'team_leader';
-  const canManage = isAdmin || isLeader;
+  const isChannelLeader = Number(channel.leader_user_id) === Number(currentUser?.id);
+  const canManage = isAdmin || isChannelLeader;
 
   const safeMembers = Array.isArray(members) ? members : [];
   const safeAllUsers = Array.isArray(allUsers) ? allUsers : [];
 
-  const memberIds = new Set(safeMembers.map((m) => m.id));
-  const nonMembers = safeAllUsers.filter((u) => !memberIds.has(u.id));
+  const memberIds = new Set(safeMembers.map((m) => Number(m.id)));
+  const nonMembers = safeAllUsers.filter((u) => !memberIds.has(Number(u.id)));
 
   const handleAdd = (e) => {
     e.preventDefault();
@@ -46,17 +35,20 @@ export default function ChannelMembersModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-[#222529] border border-[#383C40] rounded-2xl max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-[#222529] border border-[#383C40] rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#383C40] flex items-center justify-between bg-[#1E2124]">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-blue-400" />
             <div>
               <h3 className="font-bold text-base text-white">#{channel.name} Members</h3>
-              <p className="text-[11px] text-gray-400">{safeMembers.length} {safeMembers.length === 1 ? 'member' : 'members'} in channel</p>
+              <p className="text-[11px] text-gray-400">
+                {safeMembers.length} {safeMembers.length === 1 ? 'member' : 'members'} in channel
+              </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1 rounded text-gray-400 hover:text-white hover:bg-white/10"
           >
@@ -66,7 +58,6 @@ export default function ChannelMembersModal({
 
         {/* Content */}
         <div className="p-5 space-y-4">
-          {/* Add member row (If Admin or Leader) */}
           {canManage && nonMembers.length > 0 && (
             <form onSubmit={handleAdd} className="flex gap-2">
               <select
@@ -94,9 +85,10 @@ export default function ChannelMembersModal({
           {/* Members List */}
           <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
             {safeMembers.map((member) => {
-              const isMemberAdmin = member.role === 'hod_admin';
+              const isMemberAdmin =
+                member.role === 'hod_admin' || member.role === 'workspace_head';
               const isMemberLeader = member.role === 'team_leader';
-              const isMe = member.id === currentUser?.id;
+              const isMe = Number(member.id) === Number(currentUser?.id);
 
               return (
                 <div
@@ -109,33 +101,32 @@ export default function ChannelMembersModal({
                         AVATAR_COLORS[member.id] || 'bg-gray-600'
                       }`}
                     >
-                      {member.avatar || member.name.slice(0, 2)}
+                      {member.avatar || member.name?.slice(0, 2)}
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-white truncate flex items-center gap-1">
                         {member.name}
                         {isMe && <span className="text-[10px] text-gray-400 font-normal">(You)</span>}
                       </p>
-                      <p className="text-[10px] text-gray-400 truncate">
-                        {member.team_name}
-                      </p>
+                      <p className="text-[10px] text-gray-400 truncate">{member.team_name}</p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
                     {isMemberAdmin && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300">
-                        <Crown className="w-3 h-3" /> HOD
+                        <Crown className="w-3 h-3" /> Leader
                       </span>
                     )}
                     {isMemberLeader && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-300">
-                        <Shield className="w-3 h-3" /> Leader
+                        <Shield className="w-3 h-3" /> Team Lead
                       </span>
                     )}
 
-                    {isAdmin && !isMemberAdmin && !isMe && (
+                    {canManage && !isMemberAdmin && !isMe && (
                       <button
+                        type="button"
                         onClick={() => onRemoveMember(member.id)}
                         className="p-1 text-gray-500 hover:text-red-400 rounded transition-colors"
                         title="Remove member from channel"
@@ -153,6 +144,7 @@ export default function ChannelMembersModal({
         {/* Footer */}
         <div className="px-5 py-3 border-t border-[#383C40] bg-[#1E2124] flex justify-end">
           <button
+            type="button"
             onClick={onClose}
             className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#2C3136] hover:bg-[#383C40] text-gray-300 hover:text-white"
           >

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import {
   Lock,
@@ -24,6 +24,25 @@ export default function LoginScreen({ users, onLoginSuccess }) {
   const [memberSearch, setMemberSearch] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const pickerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isUserPickerOpen) return;
+    const handleOutside = (e) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target)) {
+        setIsUserPickerOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setIsUserPickerOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isUserPickerOpen]);
 
   const memberList = Array.isArray(users) ? users : [];
 
@@ -67,7 +86,7 @@ export default function LoginScreen({ users, onLoginSuccess }) {
       } else {
         onLoginSuccess(data.user, keepLoggedIn ? data.expiresAt : null, data.workspaces || []);
       }
-    } catch (err) {
+    } catch {
       setError('Unable to connect to the server. Please try again.');
     }
     setLoading(false);
@@ -125,7 +144,7 @@ export default function LoginScreen({ users, onLoginSuccess }) {
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 {/* Searchable username dropdown */}
-                <div>
+                <div ref={pickerRef}>
                   <label className="block text-xs font-semibold text-gray-300 mb-1">
                     Username <span className="text-gray-500 font-normal">(search by name or ID)</span>
                   </label>

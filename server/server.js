@@ -77,6 +77,18 @@ app.get('/api/download/portable', (req, res) => {
   return res.status(404).json({ error: 'Portable executable is being prepared.' });
 });
 
+app.get('/api/download/mac', (req, res) => {
+  const arm64Dmg = path.join(downloadDir, 'AVK-Workspace-Mac-arm64.dmg');
+  const x64Dmg = path.join(downloadDir, 'AVK-Workspace-Mac-x64.dmg');
+  const filePath = req.query.arch === 'x64' && fs.existsSync(x64Dmg)
+    ? x64Dmg
+    : (fs.existsSync(arm64Dmg) ? arm64Dmg : (fs.existsSync(x64Dmg) ? x64Dmg : null));
+  if (filePath) {
+    return res.download(filePath, path.basename(filePath));
+  }
+  return res.status(404).json({ error: 'MacBook installer (.dmg) is not uploaded yet.' });
+});
+
 // Multer storage for attachments
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
@@ -98,7 +110,7 @@ const onlineUsers = new Map();
 async function processMentionsAndNotify(channelId, senderId, content, messageId) {
   try {
     const [[sender]] = await pool.query('SELECT name FROM SCT_users WHERE id = ?', [senderId]);
-    const [[channel]] = await pool.query('SELECT name, is_announcement, is_direct FROM SCT_channels WHERE id = ?', [channelId]);
+    const [[channel]] = await pool.query('SELECT name, is_announcement, is_direct, workspace_id FROM SCT_channels WHERE id = ?', [channelId]);
 
     const [members] = await pool.query(
       'SELECT u.id, u.name, u.username FROM SCT_channel_members cm JOIN SCT_users u ON cm.user_id = u.id WHERE cm.channel_id = ?',
@@ -151,10 +163,12 @@ async function processMentionsAndNotify(channelId, senderId, content, messageId)
         id: res.insertId,
         user_id: userId,
         channel_id: channelId,
+        workspace_id: channel?.workspace_id || 1,
         message_id: messageId,
         sender_id: senderId,
         sender_name: senderName,
         channel_name: channelName,
+        is_direct: isDirect ? 1 : 0,
         content: noticeText,
         is_read: 0,
         created_at: new Date()
@@ -261,14 +275,16 @@ app.post('/api/login', async (req, res) => {
     const userPass = String(targetUser.password || '').trim();
     const targetUsername = String(targetUser.username || '').trim();
 
-    // Validate password for this specific user
+    // Validate password for this specific user (legacy sct@123 fallback only when password wasn't customized)
+    const isLegacyDefault = userPass === 'sct@123';
     const isPassValid =
       cleanPass === userPass ||
       cleanPass.toLowerCase() === userPass.toLowerCase() ||
-      cleanPass === targetUsername ||
-      cleanPass.toLowerCase() === targetUsername.toLowerCase() ||
-      `s${cleanPass}` === userPass ||
-      cleanPass.replace(/^[sS]/, '') === userPass;
+      (isLegacyDefault && (
+        cleanPass.toLowerCase() === targetUsername.toLowerCase() ||
+        `s${cleanPass}`.toLowerCase() === targetUsername.toLowerCase() ||
+        cleanPass.replace(/^[sS]/, '').toLowerCase() === targetUsername.toLowerCase()
+      ));
 
     if (!isPassValid) {
       return res.status(401).json({
@@ -736,13 +752,13 @@ app.get('/api/channels', async (req, res) => {
         LEFT JOIN SCT_channel_members cm ON c.id = cm.channel_id
         LEFT JOIN SCT_channel_members cm_user ON c.id = cm_user.channel_id AND cm_user.user_id = ?
         WHERE (c.is_direct = 0 AND (c.workspace_id = ? OR c.workspace_id IS NULL))
-           OR (c.is_direct = 1 AND EXISTS (SELECT 1 FROM SCT_channel_members WHERE channel_id = c.id AND user_id = ?))
+           OR (c.is_direct = 1 AND (c.workspace_id = ? OR c.workspace_id IS NULL) AND EXISTS (SELECT 1 FROM SCT_channel_members WHERE channel_id = c.id AND user_id = ?))
         GROUP BY c.id, cm_user.last_read_message_id
         ORDER BY c.is_announcement DESC, c.is_direct ASC, c.id ASC
       `;
-      params = [userId, userId, workspaceId, userId];
+      params = [userId, userId, workspaceId, workspaceId, userId];
     } else {
-      // Members and Leaders see assigned channels in this workspace & their own DMs
+      // Members and Leaders see assigned channels in this workspace & their own DMs in this workspace
       query = `
         SELECT c.*, 
           COUNT(DISTINCT cm2.user_id) as member_count,
@@ -759,11 +775,11 @@ app.get('/api/channels', async (req, res) => {
         JOIN SCT_channel_members cm ON c.id = cm.channel_id AND cm.user_id = ?
         LEFT JOIN SCT_channel_members cm2 ON c.id = cm2.channel_id
         WHERE (c.is_direct = 0 AND (c.workspace_id = ? OR c.workspace_id IS NULL))
-           OR (c.is_direct = 1)
+           OR (c.is_direct = 1 AND (c.workspace_id = ? OR c.workspace_id IS NULL))
         GROUP BY c.id, cm.last_read_message_id
         ORDER BY c.is_announcement DESC, c.is_direct ASC, c.id ASC
       `;
-      params = [userId, userId, workspaceId];
+      params = [userId, userId, workspaceId, workspaceId];
     }
 
     const [channels] = await pool.query(query, params);
@@ -1052,7 +1068,7 @@ app.delete('/api/channels/:channelId', async (req, res) => {
     }
 
     await pool.query('DELETE FROM SCT_channels WHERE id = ?', [channelId]);
-    io.emit('channel_deleted', { channelId });
+    io.emit('channel_deleted', { channelId, workspaceId: channel?.workspace_id });
     res.json({ success: true, channelId });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1092,12 +1108,16 @@ app.get('/api/channels/:channelId/members', async (req, res) => {
       return res.status(403).json({ error: 'You do not have access to this channel' });
     }
     const [members] = await pool.query(
-      `SELECT u.id, u.username, u.name, u.role, u.team_name, u.avatar, cm.joined_at
+      `SELECT u.id, u.username, u.name,
+              COALESCE(wm.workspace_role, u.role) as role,
+              COALESCE(wm.team_name, u.team_name) as team_name,
+              u.avatar, cm.joined_at
        FROM SCT_channel_members cm
        JOIN SCT_users u ON cm.user_id = u.id
+       LEFT JOIN SCT_workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = ?
        WHERE cm.channel_id = ?
        ORDER BY u.id ASC`,
-      [channelId]
+      [channel.workspace_id, channelId]
     );
     res.json(members);
   } catch (err) {
@@ -1123,7 +1143,7 @@ app.post('/api/channels/:channelId/members', async (req, res) => {
     if (!targetMember) return res.status(400).json({ error: 'Member must belong to this workspace' });
 
     await pool.query('INSERT IGNORE INTO SCT_channel_members (channel_id, user_id) VALUES (?, ?)', [channelId, user_id]);
-    io.emit('member_updated', { channelId, user_id, action: 'added' });
+    io.emit('member_updated', { channelId, workspaceId: channel.workspace_id, user_id, action: 'added' });
     res.json({ success: true, message: 'Member added' });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1146,7 +1166,7 @@ app.delete('/api/channels/:channelId/members/:userId', async (req, res) => {
     }
 
     await pool.query('DELETE FROM SCT_channel_members WHERE channel_id = ? AND user_id = ?', [channelId, targetUserId]);
-    io.emit('member_updated', { channelId, user_id: targetUserId, action: 'removed' });
+    io.emit('member_updated', { channelId, workspaceId: channel?.workspace_id, user_id: targetUserId, action: 'removed' });
     res.json({ success: true, message: 'Member removed' });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1194,13 +1214,22 @@ app.get('/api/channels/:channelId/messages', async (req, res) => {
       return res.status(403).json({ error: 'You do not have access to this channel' });
     }
     const [messages] = await pool.query(
-      `SELECT m.*, u.username, u.name as user_name, u.role as user_role, u.team_name, u.avatar
+      `SELECT m.*, u.username, u.name as user_name,
+              COALESCE(wm.workspace_role, u.role) as user_role,
+              COALESCE(wm.team_name, u.team_name) as team_name,
+              u.avatar,
+              rm.content as reply_to_content,
+              rm.file_name as reply_to_file_name,
+              ru.name as reply_to_user_name
        FROM SCT_messages m
        JOIN SCT_users u ON m.user_id = u.id
+       LEFT JOIN SCT_workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = ?
+       LEFT JOIN SCT_messages rm ON m.reply_to_id = rm.id
+       LEFT JOIN SCT_users ru ON rm.user_id = ru.id
        WHERE m.channel_id = ?
        ORDER BY m.created_at ASC
        LIMIT 300`,
-      [channelId]
+      [channel.workspace_id, channelId]
     );
 
     if (messages.length === 0) {
@@ -1291,7 +1320,7 @@ app.get('/api/channels/:channelId/messages', async (req, res) => {
 app.post('/api/channels/:channelId/messages', async (req, res) => {
   try {
     const channelId = Number(req.params.channelId);
-    const { user_id, content, file_url, file_name, file_type, drive_link } = req.body;
+    const { user_id, content, file_url, file_name, file_type, drive_link, reply_to_id } = req.body;
 
     if (!user_id || (!content && !file_url && !drive_link)) {
       return res.status(400).json({ error: 'Message content or attachment is required.' });
@@ -1321,16 +1350,18 @@ app.post('/api/channels/:channelId/messages', async (req, res) => {
       return res.status(403).json({ error: 'You are not a member of this channel.' });
     }
 
-    const isWorkspaceLeader = ['workspace_head', 'team_leader'].includes(workspaceMembership?.workspace_role);
-    const canPostAnnouncement = isSuperAdmin || isWorkspaceLeader || Number(channel.created_by) === Number(user_id);
+    const isWorkspaceHead = workspaceMembership?.workspace_role === 'workspace_head';
+    const isTeamLeader = workspaceMembership?.workspace_role === 'team_leader';
+    const canPostAdminOnly = isSuperAdmin || isWorkspaceHead || Number(channel.created_by) === Number(user_id);
+    const canPostLeadersOnly = canPostAdminOnly || isTeamLeader;
 
-    if (channel.post_permission === 'admin_only' && !canPostAnnouncement) {
+    if (channel.post_permission === 'admin_only' && !canPostAdminOnly) {
       return res.status(403).json({
         error: '🔒 Only the workspace leader or Super Admin can post in this announcement channel.'
       });
     }
 
-    if (channel.post_permission === 'leaders_only' && !canPostAnnouncement) {
+    if (channel.post_permission === 'leaders_only' && !canPostLeadersOnly) {
       return res.status(403).json({
         error: '🔒 Only Super Admin, Workspace Head and Team Leaders can post in this channel.'
       });
@@ -1341,22 +1372,33 @@ app.post('/api/channels/:channelId/messages', async (req, res) => {
       finalContent = finalContent ? `${finalContent}\n${drive_link}` : drive_link;
     }
 
+    const safeReplyToId = reply_to_id ? Number(reply_to_id) : null;
     const [insertRes] = await pool.query(
-      `INSERT INTO SCT_messages (channel_id, user_id, content, file_url, file_name, file_type, is_global_broadcast)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [channelId, user_id, finalContent, file_url || null, file_name || null, file_type || null, 0]
+      `INSERT INTO SCT_messages (channel_id, user_id, content, file_url, file_name, file_type, is_global_broadcast, reply_to_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [channelId, user_id, finalContent, file_url || null, file_name || null, file_type || null, 0, safeReplyToId]
     );
 
     const messageId = insertRes.insertId;
 
     const [[fullMessage]] = await pool.query(
-      `SELECT m.*, u.username, u.name as user_name, u.role as user_role, u.team_name, u.avatar
+      `SELECT m.*, u.username, u.name as user_name,
+              COALESCE(wm.workspace_role, u.role) as user_role,
+              COALESCE(wm.team_name, u.team_name) as team_name,
+              u.avatar,
+              rm.content as reply_to_content,
+              rm.file_name as reply_to_file_name,
+              ru.name as reply_to_user_name
        FROM SCT_messages m
        JOIN SCT_users u ON m.user_id = u.id
+       LEFT JOIN SCT_workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = ?
+       LEFT JOIN SCT_messages rm ON m.reply_to_id = rm.id
+       LEFT JOIN SCT_users ru ON rm.user_id = ru.id
        WHERE m.id = ?`,
-      [messageId]
+      [channel.workspace_id, messageId]
     );
 
+    fullMessage.workspace_id = channel.workspace_id;
     fullMessage.is_direct = channel.is_direct;
     fullMessage.channel_name = channel.name;
     fullMessage.reactions = [];
@@ -1455,9 +1497,19 @@ app.put('/api/channels/:channelId/messages/:messageId', async (req, res) => {
     );
 
     const [[updatedMsg]] = await pool.query(
-      `SELECT m.*, u.username, u.name as user_name, u.role as user_role, u.team_name, u.avatar
+      `SELECT m.*, u.username, u.name as user_name,
+              COALESCE(wm.workspace_role, u.role) as user_role,
+              COALESCE(wm.team_name, u.team_name) as team_name,
+              u.avatar,
+              rm.content as reply_to_content,
+              rm.file_name as reply_to_file_name,
+              ru.name as reply_to_user_name
        FROM SCT_messages m
        JOIN SCT_users u ON m.user_id = u.id
+       LEFT JOIN SCT_channels c ON m.channel_id = c.id
+       LEFT JOIN SCT_workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = c.workspace_id
+       LEFT JOIN SCT_messages rm ON m.reply_to_id = rm.id
+       LEFT JOIN SCT_users ru ON rm.user_id = ru.id
        WHERE m.id = ?`,
       [messageId]
     );
@@ -1519,18 +1571,26 @@ app.post('/api/messages/:messageId/reactions', async (req, res) => {
   }
 });
 
-// 16. File upload endpoint
-app.post('/api/upload', upload.single('file'), (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: 'No file uploaded.' });
-  }
+// 16. File upload endpoint (with clean JSON error handling for size limits)
+app.post('/api/upload', (req, res) => {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({ error: 'File is too large. Maximum allowed size is 30 MB.' });
+      }
+      return res.status(400).json({ error: err.message || 'File upload failed.' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: 'No file uploaded.' });
+    }
 
-  const fileUrl = `/uploads/${req.file.filename}`;
-  res.json({
-    url: fileUrl,
-    fileName: req.file.originalname,
-    fileType: req.file.mimetype,
-    size: req.file.size
+    const fileUrl = `/uploads/${req.file.filename}`;
+    res.json({
+      url: fileUrl,
+      fileName: req.file.originalname,
+      fileType: req.file.mimetype,
+      size: req.file.size
+    });
   });
 });
 
@@ -1541,7 +1601,7 @@ app.get('/api/notifications', async (req, res) => {
     if (!userId) return res.status(400).json({ error: 'userId is required' });
 
     const [notifications] = await pool.query(
-      `SELECT n.*, c.name as channel_name, c.is_direct, u.name as sender_name
+      `SELECT n.*, c.name as channel_name, c.is_direct, c.workspace_id, u.name as sender_name
        FROM SCT_notifications n
        JOIN SCT_channels c ON n.channel_id = c.id
        LEFT JOIN SCT_users u ON n.sender_id = u.id
@@ -1709,19 +1769,30 @@ io.on('connection', (socket) => {
     // Instant 0ms broadcast to everyone that this user is online
     io.emit('online_users', Array.from(onlineUsers.keys()));
 
-    // Automatically join all channel rooms this user belongs to in background
-    pool.query(
-      `SELECT c.id FROM SCT_channels c
-       LEFT JOIN SCT_channel_members cm ON c.id = cm.channel_id AND cm.user_id = ?
-       WHERE cm.user_id IS NOT NULL OR c.is_direct = 0`,
-      [currentUserId]
-    ).then(([userChans]) => {
-      for (const ch of userChans) {
-        socket.join(`channel_${ch.id}`);
-      }
-    }).catch((err) => {
-      console.error('Error joining user channels:', err);
-    });
+    // Automatically join only the channel rooms this user actually belongs to
+    pool.query('SELECT role FROM SCT_users WHERE id = ?', [currentUserId])
+      .then(([[u]]) => {
+        if (u?.role === 'super_admin') {
+          return pool.query(
+            `SELECT c.id FROM SCT_channels c
+             LEFT JOIN SCT_channel_members cm ON c.id = cm.channel_id AND cm.user_id = ?
+             WHERE cm.user_id IS NOT NULL OR c.is_direct = 0`,
+            [currentUserId]
+          );
+        }
+        return pool.query(
+          'SELECT channel_id as id FROM SCT_channel_members WHERE user_id = ?',
+          [currentUserId]
+        );
+      })
+      .then(([userChans]) => {
+        for (const ch of userChans) {
+          socket.join(`channel_${ch.id}`);
+        }
+      })
+      .catch((err) => {
+        console.error('Error joining user channels:', err);
+      });
   });
 
   socket.on('join_channel', (channelId) => {
@@ -1760,8 +1831,22 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
+// Ensure optional message columns exist without interrupting startup
+async function ensureSchemaExtensions() {
+  try {
+    const [replyCols] = await pool.query("SHOW COLUMNS FROM SCT_messages LIKE 'reply_to_id'");
+    if (replyCols.length === 0) {
+      await pool.query('ALTER TABLE SCT_messages ADD COLUMN reply_to_id INT NULL AFTER is_global_broadcast');
+      console.log('Added reply_to_id column to SCT_messages.');
+    }
+  } catch (err) {
+    console.warn('Optional schema check skipped:', err.message);
+  }
+}
+
 // Start Server
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`🚀 AVK Workspace server running on port ${PORT}`);
+  ensureSchemaExtensions();
 });

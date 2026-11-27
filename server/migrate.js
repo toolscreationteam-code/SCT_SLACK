@@ -97,7 +97,7 @@ async function updateSchema() {
       console.log('Updated channel name uniqueness to workspace scope.');
     }
 
-    // 7. Add is_global_broadcast column to SCT_messages if not exists
+    // 7. Add is_global_broadcast and reply_to_id columns to SCT_messages if not exists
     const [msgCols] = await pool.query("SHOW COLUMNS FROM SCT_messages LIKE 'is_global_broadcast'");
     if (msgCols.length === 0) {
       await pool.query(`
@@ -105,6 +105,15 @@ async function updateSchema() {
         ADD COLUMN is_global_broadcast TINYINT(1) NOT NULL DEFAULT 0 AFTER is_edited
       `);
       console.log('Added is_global_broadcast column to SCT_messages.');
+    }
+
+    const [replyCols] = await pool.query("SHOW COLUMNS FROM SCT_messages LIKE 'reply_to_id'");
+    if (replyCols.length === 0) {
+      await pool.query(`
+        ALTER TABLE SCT_messages
+        ADD COLUMN reply_to_id INT NULL AFTER is_global_broadcast
+      `);
+      console.log('Added reply_to_id column to SCT_messages.');
     }
 
     // 8. Ensure the organisation workspaces and Master Admin exist.

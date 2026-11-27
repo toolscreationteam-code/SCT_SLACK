@@ -10,7 +10,8 @@ import {
   Shield,
   Check,
   AlertCircle,
-  AtSign
+  AtSign,
+  Search
 } from 'lucide-react';
 
 export default function UserManagementModal({
@@ -18,31 +19,51 @@ export default function UserManagementModal({
   onClose,
   users = [],
   currentUser,
+  workspaces = [],
   onRefreshUsers
 }) {
   const [tab, setTab] = useState('list');
+  const [searchQuery, setSearchQuery] = useState('');
   const [editingUser, setEditingUser] = useState(null);
 
   const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('member');
-  const [teamName, setTeamName] = useState('Team 1');
+  const [teamName, setTeamName] = useState('AVK');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
 
-  const isAdmin = currentUser?.role === 'super_admin';
   const safeUsers = Array.isArray(users) ? users : [];
+  const filteredUsers = safeUsers.filter((u) => {
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      !q ||
+      (u.name || '').toLowerCase().includes(q) ||
+      (u.username || '').toLowerCase().includes(q) ||
+      (u.team_name || '').toLowerCase().includes(q)
+    );
+  });
+
+  const teamSuggestions = Array.from(
+    new Set([
+      'AVK',
+      'Management',
+      ...workspaces.map((w) => w.name).filter(Boolean),
+      'Team 1',
+      'Team 2'
+    ])
+  );
 
   const resetForm = () => {
     setUsername('');
     setName('');
     setPassword('');
     setRole('member');
-    setTeamName('Team 1');
+    setTeamName('AVK');
     setError('');
     setSuccess('');
     setEditingUser(null);
@@ -54,7 +75,7 @@ export default function UserManagementModal({
     setName(user.name);
     setPassword('');
     setRole(user.role);
-    setTeamName(user.team_name || 'Team 1');
+    setTeamName(user.team_name || 'AVK');
     setError('');
     setSuccess('');
     setTab('edit');
@@ -79,7 +100,7 @@ export default function UserManagementModal({
           name: name.trim(),
           password: password.trim(),
           role,
-          team_name: teamName
+          team_name: teamName.trim() || 'AVK'
         })
       });
 
@@ -92,7 +113,7 @@ export default function UserManagementModal({
         onRefreshUsers();
         setTab('list');
       }
-    } catch (err) {
+    } catch {
       setError('Connection error. Please try again.');
     }
     setLoading(false);
@@ -114,7 +135,7 @@ export default function UserManagementModal({
           name: name.trim(),
           password: password.trim() ? password.trim() : undefined,
           role,
-          team_name: teamName
+          team_name: teamName.trim() || undefined
         })
       });
 
@@ -127,7 +148,7 @@ export default function UserManagementModal({
         onRefreshUsers();
         setTab('list');
       }
-    } catch (err) {
+    } catch {
       setError('Connection error. Please try again.');
     }
     setLoading(false);
@@ -150,14 +171,14 @@ export default function UserManagementModal({
       } else {
         onRefreshUsers();
       }
-    } catch (err) {
+    } catch {
       alert('Error deleting member.');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" data-lenis-prevent>
-      <div className="bg-[#222529] border border-[#383C40] rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[85vh]" data-lenis-prevent>
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-[#222529] border border-[#383C40] rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#383C40] flex items-center justify-between bg-[#1E2124] shrink-0">
           <div className="flex items-center gap-2.5">
@@ -165,11 +186,12 @@ export default function UserManagementModal({
               <Crown className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-white">Admin Control</h3>
+              <h3 className="font-bold text-base text-white">Manage Users & Passwords</h3>
               <p className="text-xs text-gray-400">{safeUsers.length} total members registered</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1 rounded text-gray-400 hover:text-white hover:bg-white/10"
           >
@@ -180,7 +202,11 @@ export default function UserManagementModal({
         {/* Tab Buttons */}
         <div className="flex border-b border-[#383C40] px-5 bg-[#1A1D21] gap-4 shrink-0">
           <button
-            onClick={() => { resetForm(); setTab('list'); }}
+            type="button"
+            onClick={() => {
+              resetForm();
+              setTab('list');
+            }}
             className={`py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 ${
               tab === 'list'
                 ? 'border-[#ECB22E] text-[#ECB22E]'
@@ -190,7 +216,11 @@ export default function UserManagementModal({
             <Users className="w-4 h-4" /> All Members ({safeUsers.length})
           </button>
           <button
-            onClick={() => { resetForm(); setTab('add'); }}
+            type="button"
+            onClick={() => {
+              resetForm();
+              setTab('add');
+            }}
             className={`py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 ${
               tab === 'add'
                 ? 'border-[#ECB22E] text-[#ECB22E]'
@@ -201,6 +231,7 @@ export default function UserManagementModal({
           </button>
           {tab === 'edit' && (
             <button
+              type="button"
               className="py-2.5 text-xs font-bold border-b-2 border-blue-400 text-blue-400 flex items-center gap-1.5"
             >
               <Edit2 className="w-4 h-4" /> Edit Member ({editingUser?.name})
@@ -208,12 +239,8 @@ export default function UserManagementModal({
           )}
         </div>
 
-        {/* Modal Body with guaranteed smooth native scrolling */}
-        <div 
-          className="flex-1 min-h-0 overflow-y-auto p-5 pr-4 overscroll-contain select-text" 
-          data-lenis-prevent
-          style={{ scrollbarGutter: 'stable', WebkitOverflowScrolling: 'touch' }}
-        >
+        {/* Modal Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 pr-4 overscroll-contain select-text">
           {error && (
             <div className="mb-4 p-3 rounded-lg bg-red-950/60 border border-red-500/40 text-red-300 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" /> {error}
@@ -228,8 +255,19 @@ export default function UserManagementModal({
 
           {/* TAB 1: LIST */}
           {tab === 'list' && (
-            <div className="space-y-2">
-              {safeUsers.map((u) => {
+            <div className="space-y-2.5">
+              <div className="relative mb-3">
+                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search member by name, ID or team..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#1A1D21] border border-[#383C40] text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#ECB22E]"
+                />
+              </div>
+
+              {filteredUsers.map((u) => {
                 const isHod = u.role === 'super_admin' || u.role === 'hod_admin';
                 const isLeader = u.role === 'team_leader';
 
@@ -240,7 +278,7 @@ export default function UserManagementModal({
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-lg bg-gray-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                        {u.avatar || u.name.slice(0, 2)}
+                        {u.avatar || u.name?.slice(0, 2)}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -260,13 +298,15 @@ export default function UserManagementModal({
                           )}
                         </div>
                         <p className="text-xs text-gray-400 mt-0.5">
-                          {u.team_name} • Login ID: <span className="font-mono text-gray-200 font-semibold">{u.username}</span>
+                          {u.team_name} • Login ID:{' '}
+                          <span className="font-mono text-gray-200 font-semibold">{u.username}</span>
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
                       <button
+                        type="button"
                         onClick={() => handleStartEdit(u)}
                         className="p-1.5 rounded-lg bg-[#2C3136] hover:bg-[#383C40] text-gray-300 hover:text-white transition-colors"
                         title="Edit member / Reset password"
@@ -276,6 +316,7 @@ export default function UserManagementModal({
 
                       {!isHod && (
                         <button
+                          type="button"
                           onClick={() => handleDeleteUser(u.id, u.name)}
                           className="p-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-red-400 hover:text-red-200 transition-colors"
                           title="Delete member"
@@ -287,12 +328,19 @@ export default function UserManagementModal({
                   </div>
                 );
               })}
+
+              {filteredUsers.length === 0 && (
+                <p className="py-6 text-center text-xs text-gray-500">No members match your search.</p>
+              )}
             </div>
           )}
 
           {/* TAB 2 & 3: ADD / EDIT FORM */}
           {(tab === 'add' || tab === 'edit') && (
-            <form onSubmit={tab === 'add' ? handleAddUser : handleUpdateUser} className="space-y-4 max-w-md mx-auto">
+            <form
+              onSubmit={tab === 'add' ? handleAddUser : handleUpdateUser}
+              className="space-y-4 max-w-md mx-auto"
+            >
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1">
                   Display Name (Full Name) <span className="text-red-400">*</span>
@@ -326,7 +374,8 @@ export default function UserManagementModal({
 
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1">
-                  {tab === 'edit' ? 'Change Password (leave empty to keep current)' : 'Password'} <span className="text-red-400">{tab === 'add' ? '*' : ''}</span>
+                  {tab === 'edit' ? 'Change Password (leave empty to keep current)' : 'Password'}{' '}
+                  <span className="text-red-400">{tab === 'add' ? '*' : ''}</span>
                 </label>
                 <div className="relative">
                   <Key className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -343,9 +392,7 @@ export default function UserManagementModal({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1">
-                    Role
-                  </label>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Role</label>
                   <select
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
@@ -357,25 +404,30 @@ export default function UserManagementModal({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1">
-                    Team
-                  </label>
-                  <select
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Team</label>
+                  <input
+                    type="text"
+                    list="avk-team-suggestions"
                     value={teamName}
                     onChange={(e) => setTeamName(e.target.value)}
+                    placeholder="e.g. Sadhana Creation Team"
                     className="w-full px-3 py-2 bg-[#1A1D21] border border-[#383C40] rounded-lg text-xs text-white focus:outline-none focus:border-[#ECB22E]"
-                  >
-                    <option value="Team 1">Team 1</option>
-                    <option value="Team 2">Team 2</option>
-                    <option value="Management">Management (HOD)</option>
-                  </select>
+                  />
+                  <datalist id="avk-team-suggestions">
+                    {teamSuggestions.map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
 
               <div className="pt-3 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => { resetForm(); setTab('list'); }}
+                  onClick={() => {
+                    resetForm();
+                    setTab('list');
+                  }}
                   className="px-4 py-2 rounded-lg text-xs font-semibold text-gray-400 hover:text-white hover:bg-white/10"
                 >
                   Cancel
@@ -383,7 +435,7 @@ export default function UserManagementModal({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="px-5 py-2 rounded-lg text-xs font-bold bg-[#007A5A] hover:bg-[#148567] text-white transition-colors"
+                  className="px-5 py-2 rounded-lg text-xs font-bold bg-[#007A5A] hover:bg-[#148567] text-white transition-colors disabled:opacity-50"
                 >
                   {loading ? 'Saving...' : tab === 'add' ? 'Add Member' : 'Update Member'}
                 </button>
@@ -395,6 +447,7 @@ export default function UserManagementModal({
         {/* Footer */}
         <div className="px-5 py-3 border-t border-[#383C40] bg-[#1E2124] flex justify-end">
           <button
+            type="button"
             onClick={onClose}
             className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#2C3136] hover:bg-[#383C40] text-gray-300 hover:text-white"
           >
